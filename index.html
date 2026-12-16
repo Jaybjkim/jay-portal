@@ -48,6 +48,9 @@
 
   // 1) 업무프로그램 띄우기 (자동로그인 키가 있으면 같이 넘김 → 아이폰도 매번 로그인 안 함)
   var rk = ls("jay_rk"), url = CFG.appUrl, q = new URLSearchParams(location.search);
+  // 게시판 알림·링크로 열렸으면 (?b=글번호) 로그인 뒤 그 글을 바로 엶
+  var openPid = /^[A-Za-z0-9_-]{6,40}$/.test(q.get("b") || "") ? q.get("b") : "";
+  if (openPid) try { history.replaceState(null, "", location.pathname); } catch (e) {}
   if (q.get("rk")) { rk = q.get("rk"); ls("jay_rk", rk); }
   if (rk) url += (url.indexOf("?") < 0 ? "?" : "&") + "rk=" + encodeURIComponent(rk);
   document.getElementById("app").src = url;
@@ -65,7 +68,7 @@
     if (!d.jay) return;
     inner = e.source; innerOrigin = e.origin;
     if (d.jay === "hello") send({ jay: "shell", hasRk: !!ls("jay_rk"), plat: PLAT, canPush: CAN_PUSH && (!IOS || STANDALONE), perm: CAN_PUSH ? Notification.permission : "none" });
-    else if (d.jay === "user") { user = d.uid || null; saved = ""; if (user) startPush(false); else bar(""); }
+    else if (d.jay === "user") { user = d.uid || null; saved = ""; if (user) { startPush(false); flushOpen(); } else bar(""); }
     else if (d.jay === "rk") { if (d.rk) ls("jay_rk", d.rk); else ls("jay_rk", null); }
     else if (d.jay === "badge") badge(d.n);
     else if (d.jay === "logout") { user = null; ls("jay_rk", null); badge(0); bar(""); }
@@ -74,6 +77,14 @@
       else toast("알림 등록 실패: " + (d.msg || ""));
     }
     else if (d.jay === "pushOn") startPush(true);   // 업무프로그램 화면의 [알림 켜기]
+  });
+
+  // 3-1) 게시판 글 열기 (알림을 눌렀을 때)
+  function flushOpen() { if (openPid && user && inner) { send({ jay: "openBoard", pid: openPid }); openPid = ""; } }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) {
+    var u = e.data && e.data.jayOpen; if (!u) return;
+    var m = String(u).match(/[?&]b=([A-Za-z0-9_-]{6,40})/);
+    if (m) { openPid = m[1]; flushOpen(); }
   });
 
   // 4) 알림 켜기 안내 띠
