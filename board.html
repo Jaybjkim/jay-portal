@@ -274,7 +274,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b2.1";
+const VER = "b2.2";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -969,6 +969,15 @@ document.querySelector("#lb .x").onclick = closeLb;
 document.querySelector("#lb .pv").onclick = () => { LB.i--; showLb(); };
 document.querySelector("#lb .nx").onclick = () => { LB.i++; showLb(); };
 $("lb").addEventListener("click", (e) => { if (e.target.id === "lb") closeLb(); });
+// 휴대폰: 옆으로 밀어서 이전·다음 사진
+(() => { let x0 = null, y0 = 0;
+  $("lb").addEventListener("touchstart", (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+  $("lb").addEventListener("touchend", (e) => {
+    if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0 && LB.i < LB.list.length - 1) { LB.i++; showLb(); } else if (dx > 0 && LB.i > 0) { LB.i--; showLb(); }
+  }, { passive: true });
+})();
 document.addEventListener("keydown", (e) => {
   if (!$("lb").classList.contains("on")) return;
   if (e.key === "Escape") closeLb(); else if (e.key === "ArrowLeft" && LB.i > 0) { LB.i--; showLb(); } else if (e.key === "ArrowRight" && LB.i < LB.list.length - 1) { LB.i++; showLb(); }
