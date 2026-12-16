@@ -235,8 +235,8 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b1.2";
-const MAX_FILE_MB = 500;           // 파일 하나 최대 크기
+const VER = "b1.3";
+const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
 const PAGE = 20;                   // 한 번에 보여줄 글 수
@@ -726,7 +726,7 @@ function chipsHtml(files, act) {
 }
 function addFiles(arr, list) {
   list.forEach((f) => {
-    if (f.size > MAX_FILE_MB * 1048576) { toast("⚠️ " + f.name + ": " + MAX_FILE_MB + "MB 넘는 파일은 올릴 수 없습니다"); return; }
+    if (!/^video\//.test(f.type || "") && f.size > MAX_FILE_MB * 1048576) { toast("⚠️ " + f.name + ": " + MAX_FILE_MB + "MB 넘는 파일은 올릴 수 없습니다"); return; }
     arr.push(f);
   });
 }
@@ -784,6 +784,10 @@ async function uploadOne(f, onBytes, pre) {
   } else if (/^video\//.test(type)) {
     thumb = await videoThumb(f).catch(() => null);
     if (pre) { blob = pre; type = "video/mp4"; }
+    if (blob.size > MAX_FILE_MB * 1048576) {
+      throw new Error(pre ? "「" + f.name + "」 동영상을 줄였는데도 " + size(blob.size) + "입니다 (" + MAX_FILE_MB + "MB 초과). 25분 이하로 나눠서 올려 주세요."
+        : "「" + f.name + "」 " + size(f.size) + " — 이 기기에서는 동영상 줄이기가 안 돼서 올릴 수 없습니다. PC 크롬이나 다른 폰에서 올려 주세요.");
+    }
   }
   const path = base + (blob !== f ? safe.replace(/\.[^.]+$/, "") + (type === "video/mp4" ? ".mp4" : ".jpg") : safe);
   const task = uploadBytesResumable(sref(st, path), blob, { contentType: type, customMetadata: { name: f.name } });
@@ -925,7 +929,7 @@ function linkify(t, q) {
   return h;
 }
 function autoGrow(ta, min) { ta.style.height = "auto"; ta.style.height = Math.max(min || 38, Math.min(ta.scrollHeight + 2, 400)) + "px"; }
-function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove("on"), 2600); }
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove("on"), 2600 + String(t).length * 40); }
 function showNotice(h) { $("notice").innerHTML = h || ""; $("notice").hidden = !h; }
 function copy(t, msg) {
   const ok = () => toast(msg);
