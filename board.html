@@ -241,8 +241,10 @@
   <h3>그룹 관리</h3>
   <div class="hint">분류 · 그룹 이름. 순서는 위에서부터. 이름을 비우면 숨김(글은 남음). 바꾼 내용은 전 직원 화면에 바로 반영됩니다.</div>
   <div id="gmList"></div>
+  <div class="hint" id="impMsg" hidden style="margin-top:8px;color:#1d4ed8"></div>
+  <div id="impAsk" hidden style="margin-top:6px"><button class="btn pri" id="impGo">이대로 올리기</button> <button class="btn" id="impNo">그만두기</button></div>
   <div style="display:flex;gap:6px;justify-content:space-between;margin-top:10px">
-    <button class="btn" id="gmAdd">＋ 그룹 추가</button>
+    <span><button class="btn" id="gmAdd">＋ 그룹 추가</button> <button class="btn" id="impBtn" title="Claude가 만들어 준 자료 파일(.json)을 게시판에 올립니다">📥 자료 가져오기</button><input type="file" id="impFile" accept=".json,application/json" hidden></span>
     <span><button class="btn" id="gmCancel">취소</button> <button class="btn pri" id="gmSave">저장</button></span>
   </div>
 </div></div>
@@ -267,10 +269,10 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b1.4";
+const VER = "b1.5";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -279,8 +281,7 @@ const PORTAL_RX = /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/;
 const DEFAULT_GROUPS = [
   ["공통사항", "공지사항"], ["공통사항", "현금영수증요청"], ["공통사항", "결제관리"],
   ["업무요청", "전세상담내역"], ["업무요청", "임대수수료 접수"], ["업무요청", "원룸계약특이사항"], ["업무요청", "임대인 블랙리스트"],
-  ["매물접수", "가망고객 접수"], ["매물접수", "단독/다가구/상가주택"], ["매물접수", "아파트/오피스텔/빌라"], ["매물접수", "상가/빌딩/기타건물/토지"],
-  ["미분류 그룹", "나만의 그룹 🔒", "mine"], ["미분류 그룹", "[정보] 업계 동향 공유"], ["미분류 그룹", "[업무] 주간회의"], ["미분류 그룹", "[공통] 자유게시판"], ["미분류 그룹", "[공통] 일정 공유"]
+  ["매물접수", "가망고객 접수"], ["매물접수", "단독/다가구/상가주택"], ["매물접수", "아파트/오피스텔/빌라"], ["매물접수", "상가/빌딩/기타건물/토지"]
 ].map((g, i) => ({ id: g[2] || ("g" + String(i + 1).padStart(2, "0")), cat: g[0], name: g[1] }));
 
 const $ = (id) => document.getElementById(id);
@@ -368,7 +369,6 @@ function watchMeta() {
   S.unsubMeta = onSnapshot(C.meta(), (snap) => {
     const list = snap.exists() && Array.isArray(snap.data().list) && snap.data().list.length ? snap.data().list : DEFAULT_GROUPS;
     S.groups = list.filter((g) => g && g.name);
-    if (!S.groups.some((g) => g.id === "mine")) S.groups.push({ id: "mine", cat: "미분류 그룹", name: "나만의 그룹 🔒" });
     S.gmap = {}; S.groups.forEach((g) => (S.gmap[g.id] = g));
     S.allGroups = list;
     renderSide(); fillGroupSelect(); setTitle();
@@ -581,7 +581,7 @@ function updatePost(el, p) {
   el._p = p;
   const gid = p.gid;
   if (o.gid !== p.gid) el.querySelector(".gh").innerHTML = '<a data-act="grp">' + esc(gname(gid)) + "</a>" + (gid === "mine" ? '<span>🔒 나만 보기</span>' : "");
-  const head = '<div class="av">' + esc(initial(p.uname)) + '</div><div><b>' + esc(p.uname || "") + '</b><div class="tm">' + fmtTime(p.ct) + (p.et ? " · 수정됨" : "") + (p.imp ? " · 아지트에서 옮김" : "") + "</div></div>";
+  const head = '<div class="av">' + esc(initial(p.uname)) + '</div><div><b>' + esc(p.uname || "") + '</b><div class="tm">' + fmtTime(p.ct) + (p.et ? " · 수정됨" : "") + (p.imp === "old" ? " · 엑셀에서 옮김" : p.imp ? " · 아지트에서 옮김" : "") + "</div></div>";
   if (el._head !== head) { el.querySelector(".pa").innerHTML = head; el._head = head; }
   const bodyKey = (p.text || "") + "|" + JSON.stringify(p.files || []) + "|" + (S.view.q || "");
   if (el._bodyKey !== bodyKey && !el._editing) {
@@ -943,12 +943,59 @@ $("gmAdd").onclick = () => { const last = [...document.querySelectorAll("#gmList
 $("gmCancel").onclick = () => $("gm").classList.remove("on");
 $("gmSave").onclick = async () => {
   const rows = [...document.querySelectorAll("#gmList .gr")];
-  const list = rows.map((r) => ({ id: r.dataset.id || ("g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), cat: r.querySelector(".c1").value.trim() || "미분류 그룹", name: r.querySelector(".c2").value.trim() }));
-  const mineG = (S.allGroups || []).find((g) => g.id === "mine") || { id: "mine", cat: "미분류 그룹", name: "나만의 그룹 🔒" };
+  const list = rows.map((r) => ({ id: r.dataset.id || ("g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), cat: r.querySelector(".c1").value.trim() || "기타", name: r.querySelector(".c2").value.trim() }));
   // 숨긴 그룹(이름 빈칸)도 기록은 남겨 둠 → 나중에 이름을 다시 넣으면 글이 그대로 보임
   const hidden = (S.allGroups || []).filter((g) => !g.name && !list.some((x) => x.id === g.id));
-  try { await setDoc(C.meta(), { list: [...list, mineG, ...hidden], at: serverTimestamp() }); $("gm").classList.remove("on"); toast("그룹을 저장했습니다"); }
+  try { await setDoc(C.meta(), { list: [...list, ...hidden], at: serverTimestamp() }); $("gm").classList.remove("on"); toast("그룹을 저장했습니다"); }
   catch (err) { toast("⚠️ " + fsErr(err)); }
+};
+
+// ---------------------------------------------------------------- 📥 자료 가져오기 (대표): 엑셀 등에서 정리한 글 묶음(.json)을 한 번에 올림
+//   파일 형식 { posts: [{ id, g:"그룹 이름", text, imgs:[{ n, t, b64 }] }] } · 위에 있는 글이 최신으로 보임
+//   같은 파일을 다시 올려도 이미 올라간 글(id 같음)은 건너뜀 · 알림은 안 보냄
+$("impBtn").onclick = () => $("impFile").click();
+$("impFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const msg = $("impMsg"), say = (t) => { msg.hidden = false; msg.textContent = t; };
+  say("파일 읽는 중…");
+  let data;
+  try { data = JSON.parse(await f.text()); } catch (err) { say("⚠️ 파일을 읽을 수 없습니다 (.json 파일인지 확인)"); return; }
+  finally { e.target.value = ""; }
+  const posts = (data && Array.isArray(data.posts)) ? data.posts : [];
+  if (!posts.length) { say("⚠️ 올릴 글이 없습니다"); return; }
+  const byName = {}; S.groups.forEach((g) => { byName[g.name] = g.id; });
+  const miss = [...new Set(posts.map((p) => p.g).filter((n) => !byName[n]))];
+  if (miss.length) { say("⚠️ 이런 그룹이 없습니다: " + miss.join(", ") + " — 그룹 이름을 맞춘 뒤 다시 하세요"); return; }
+  const cnt = {}; posts.forEach((p) => { cnt[p.g] = (cnt[p.g] || 0) + 1; });
+  say("📥 " + Object.keys(cnt).map((k) => k + " " + cnt[k] + "건").join(" · ") + " — 이대로 올릴까요? (직원 알림은 안 갑니다)");
+  $("impAsk").hidden = false;
+  const go = await new Promise((res) => { $("impGo").onclick = () => res(true); $("impNo").onclick = () => res(false); });
+  $("impAsk").hidden = true;
+  if (!go) { say("그만뒀습니다"); return; }
+  $("impBtn").disabled = true;
+  const base = Date.now();
+  let ok = 0, skip = 0, fail = 0;
+  for (let i = 0; i < posts.length; i++) {
+    const p = posts[i];
+    say("올리는 중 " + (i + 1) + " / " + posts.length + " … (창을 닫지 마세요)");
+    try {
+      const id = String(p.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+      if (!id) throw new Error("id 없음");
+      const ref = doc(C.posts(), id);
+      if ((await getDoc(ref)).exists()) { skip++; continue; }
+      const files = [];
+      for (const im of p.imgs || []) {
+        const bin = Uint8Array.from(atob(im.b64), (c) => c.charCodeAt(0));
+        files.push(await uploadOne(new File([bin], im.n, { type: im.t }), () => {}, null));
+      }
+      await setDoc(ref, { gid: byName[p.g], uid: "old", uname: data.author || "이전 부동산", text: String(p.text || ""), files,
+        ct: Timestamp.fromMillis(base - i * 60000), nc: 0, imp: "old" });
+      ok++;
+    } catch (err) { fail++; console.warn("가져오기 실패", p.id, err); }
+  }
+  $("impBtn").disabled = false; S.searchCache = null;
+  say("✅ 끝: 새로 올림 " + ok + "건" + (skip ? " · 이미 있어서 건너뜀 " + skip + "건" : "") + (fail ? " · ⚠️ 실패 " + fail + "건 (같은 파일을 한 번 더 올리면 실패한 것만 다시 올라감)" : ""));
 };
 
 // ---------------------------------------------------------------- 💾 저장소 현황 · 드라이브로 보내기 (대표)
