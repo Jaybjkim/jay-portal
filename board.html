@@ -185,6 +185,8 @@
     .media.one .m { width: 100%; height: auto; aspect-ratio: 4/3; }
     .c .media .m { width: 80px; height: 80px; }
   }
+.nw{display:inline-block;margin-left:6px;padding:0 6px;border-radius:8px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:17px}
+.nw.c{background:#f97316}
 </style>
 </head>
 <body>
@@ -272,7 +274,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b1.7";
+const VER = "b1.8";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -427,10 +429,17 @@ function watchRecent() {
     S.recent = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
     renderSide();
   }, () => {});
+  // 새 댓글: 최근 댓글이 달린 글 (lc = 마지막 댓글 시각)
+  onSnapshot(query(C.posts(), orderBy("lc", "desc"), limit(40)), (snap) => {
+    S.recentC = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+    renderSide();
+  }, () => {});
 }
 function latestByGroup() {
   const m = {};
-  S.recent.forEach((p) => { if (!S.me || p.uid === S.me.id) return; const t = ms(p.ct); if (!m[p.gid] || t > m[p.gid]) m[p.gid] = t; });
+  const put = (g, t) => { if (!m[g] || t > m[g]) m[g] = t; };
+  S.recent.forEach((p) => { if (!S.me || p.uid === S.me.id) return; put(p.gid, ms(p.ct)); });
+  (S.recentC || []).forEach((p) => { if (S.me && p.lc) put(p.gid, ms(p.lc)); });
   return m;
 }
 function isNew(gid, latest) {
@@ -439,10 +448,21 @@ function isNew(gid, latest) {
   const seen = S.reads[gid] || 0;
   return !!latest[gid] && latest[gid] > seen && latest[gid] > Date.now() - 30 * 86400000;
 }
-function markRead(gid) {
+function markRead(gid, ahead) {
   if (!gid || gid === "mine") return;
-  S.reads[gid] = Date.now();
-  setDoc(C.reads(), { g: { [gid]: Date.now() } }, { merge: true }).catch(() => {});
+  if (S.readsLoaded && !ahead) { S.prevSeen = S.prevSeen || {}; S.prevSeen[gid] = S.reads[gid] || 0; }   // 이번에 열기 전까지 본 시각 → 글에 '새 글·새 댓글' 표시용
+  const t = Date.now() + (ahead || 0);
+  S.reads[gid] = t;
+  setDoc(C.reads(), { g: { [gid]: t } }, { merge: true }).catch(() => {});
+}
+// 글 하나가 새것인지: 그룹을 열기 전에 본 시각보다 뒤에 올라온 남의 글 / 댓글
+function newMark(p) {
+  if (!S.readsLoaded || !S.me || p.gid === "mine") return "";
+  const seen = (S.prevSeen && S.prevSeen[p.gid] != null) ? S.prevSeen[p.gid] : (S.reads[p.gid] || 0);
+  const old = Date.now() - 30 * 86400000;
+  if (p.uid !== S.me.id && ms(p.ct) > seen && ms(p.ct) > old) return '<span class="nw">새 글</span>';
+  if (p.lc && ms(p.lc) > seen && ms(p.lc) > old) return '<span class="nw c">새 댓글</span>';
+  return "";
 }
 
 // ---------------------------------------------------------------- 화면 전환
@@ -584,7 +604,7 @@ function updatePost(el, p) {
   el._p = p;
   const gid = p.gid;
   if (o.gid !== p.gid) el.querySelector(".gh").innerHTML = '<a data-act="grp">' + esc(gname(gid)) + "</a>" + (gid === "mine" ? '<span>🔒 나만 보기</span>' : "");
-  const head = '<div class="av">' + esc(initial(p.uname)) + '</div><div><b>' + esc(who(p.uid, p.uname)) + '</b><div class="tm">' + fmtTime(p.ct) + (p.et ? " · 수정됨" : "") + (p.imp && p.imp !== "old" ? " · 아지트에서 옮김" : "") + "</div></div>";
+  const head = '<div class="av">' + esc(initial(p.uname)) + '</div><div><b>' + esc(who(p.uid, p.uname)) + '</b><div class="tm">' + fmtTime(p.ct) + (p.et ? " · 수정됨" : "") + (p.imp && p.imp !== "old" ? " · 아지트에서 옮김" : "") + newMark(p) + "</div></div>";
   if (el._head !== head) { el.querySelector(".pa").innerHTML = head; el._head = head; }
   const bodyKey = (p.text || "") + "|" + JSON.stringify(p.files || []) + "|" + (S.view.q || "");
   if (el._bodyKey !== bodyKey && !el._editing) {
@@ -725,7 +745,8 @@ async function sendComment(el) {
     const data = { uid: S.me.id, uname: S.me.name, text, files, ct: serverTimestamp() };
     ta.value = ""; autoGrow(ta); c.files = []; renderCChips(el);
     await addDoc(C.cmts(p.gid, p.id), data);
-    updateDoc(C.post(p.gid, p.id), { nc: increment(1), lc: serverTimestamp() }).catch(() => {});
+    await updateDoc(C.post(p.gid, p.id), { nc: increment(1), lc: serverTimestamp() }).catch(() => {});
+    markRead(p.gid, 60000);   // 내가 단 댓글은 '새 댓글' 빨간 점으로 안 뜨게
     if (p.gid !== "mine") {
       const to = [...new Set([p.uid, ...c.list.map((x) => x.uid)])].filter((u) => u !== S.me.id);
       toPortal({ jayBoard: "notify", kind: "cmt", pid: p.id, g: gname(p.gid), txt: text || "📎 첨부 " + files.length + "개", to });
