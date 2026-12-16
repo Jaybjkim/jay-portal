@@ -285,6 +285,9 @@ const DEFAULT_GROUPS = [
 ].map((g, i) => ({ id: g[2] || ("g" + String(i + 1).padStart(2, "0")), cat: g[0], name: g[1] }));
 
 const $ = (id) => document.getElementById(id);
+// 이름 뒤 직책 (글·댓글·좋아요에 표시). 사람이 늘면 여기에 추가
+const TITLE = { kbj: "소장", lyj: "팀장", nhj: "부장", lhc: "부장" };
+const who = (uid, n) => { n = String(n || ""); const t = TITLE[uid]; return t && n.indexOf(t) < 0 ? n + " " + t : n; };
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 $("verT").textContent = " " + VER;
 
@@ -343,7 +346,7 @@ async function start(d) {
     S.me = d.me; S.env = d.env || "test";
     S.names = {}; (d.users || []).forEach((u) => (S.names[u.id] = u.name));
     $("envTag").hidden = S.env === "live";
-    $("meAv").textContent = initial(S.me.name); $("meName").textContent = S.me.name; $("meRole").textContent = S.me.boss ? "대표" : "직원";
+    $("meAv").textContent = initial(S.me.name); $("meName").textContent = who(S.me.id, S.me.name); $("meRole").textContent = S.me.boss ? "대표" : "직원";
     $("sideFoot").hidden = !S.me.boss;
     $("boot").hidden = true; $("app").hidden = false;
     if (first) { watchMeta(); watchReads(); watchRecent(); if (S.me.boss) loadStorage(); }
@@ -533,7 +536,7 @@ async function runSearch(q) {
     if (S.view.t !== "s" || S.view.q !== q) return;
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const hit = S.searchCache.filter((p) => {
-      const hay = ((p.text || "") + " " + (p.uname || "") + " " + gname(p.gid) + " " + (p.files || []).map((f) => f.n).join(" ")).toLowerCase();
+      const hay = ((p.text || "") + " " + who(p.uid, p.uname) + " " + gname(p.gid) + " " + (p.files || []).map((f) => f.n).join(" ")).toLowerCase();
       return words.every((w) => hay.indexOf(w) >= 0);
     }).slice(0, 100);
     $("feed").innerHTML = "";
@@ -581,7 +584,7 @@ function updatePost(el, p) {
   el._p = p;
   const gid = p.gid;
   if (o.gid !== p.gid) el.querySelector(".gh").innerHTML = '<a data-act="grp">' + esc(gname(gid)) + "</a>" + (gid === "mine" ? '<span>🔒 나만 보기</span>' : "");
-  const head = '<div class="av">' + esc(initial(p.uname)) + '</div><div><b>' + esc(p.uname || "") + '</b><div class="tm">' + fmtTime(p.ct) + (p.et ? " · 수정됨" : "") + (p.imp && p.imp !== "old" ? " · 아지트에서 옮김" : "") + "</div></div>";
+  const head = '<div class="av">' + esc(initial(p.uname)) + '</div><div><b>' + esc(who(p.uid, p.uname)) + '</b><div class="tm">' + fmtTime(p.ct) + (p.et ? " · 수정됨" : "") + (p.imp && p.imp !== "old" ? " · 아지트에서 옮김" : "") + "</div></div>";
   if (el._head !== head) { el.querySelector(".pa").innerHTML = head; el._head = head; }
   const bodyKey = (p.text || "") + "|" + JSON.stringify(p.files || []) + "|" + (S.view.q || "");
   if (el._bodyKey !== bodyKey && !el._editing) {
@@ -596,7 +599,7 @@ function updatePost(el, p) {
     (canEdit ? '<span class="menu-pop"><button class="ab" data-act="menu">⋯</button></span>' : "");
   if (el._act !== act) { el.querySelector(".pact").innerHTML = act; el._act = act; }
 }
-function likeNames(m) { return m ? Object.keys(m).map((u) => (S.names && S.names[u]) || u).join(", ") : ""; }
+function likeNames(m) { return m ? Object.keys(m).map((u) => who(u, (S.names && S.names[u]) || u)).join(", ") : ""; }
 
 function filesHtml(files) {
   if (!files || !files.length) return "";
@@ -702,7 +705,7 @@ function renderComments(el) {
   el.querySelector(".clist").innerHTML = (c.list.length > list.length ? '<button class="cprev" data-act="cprev">이전 댓글 ' + (c.list.length - list.length) + "개 더 보기</button>" : "") +
     list.map((x) => {
       const liked = !!(x.likes && x.likes[me]), nl = x.likes ? Object.keys(x.likes).length : 0, can = x.uid === me || S.me.boss;
-      return '<div class="c" data-cid="' + esc(x.id) + '"><div class="av s">' + esc(initial(x.uname)) + '</div><div class="cb"><div class="cn"><b>' + esc(x.uname) + '</b><span class="tm">' + fmtTime(x.ct) + (x.et ? " · 수정됨" : "") + "</span></div>" +
+      return '<div class="c" data-cid="' + esc(x.id) + '"><div class="av s">' + esc(initial(x.uname)) + '</div><div class="cb"><div class="cn"><b>' + esc(who(x.uid, x.uname)) + '</b><span class="tm">' + fmtTime(x.ct) + (x.et ? " · 수정됨" : "") + "</span></div>" +
         (x.text ? '<div class="ct">' + linkify(x.text) + "</div>" : "") + filesHtml(x.files) +
         '<div class="cact"><button class="ab' + (liked ? " on" : "") + '" data-act="clike" title="' + esc(likeNames(x.likes)) + '">👍 ' + (nl || "") + "</button>" + (can ? '<span class="menu-pop"><button class="ab" data-act="cmenu">⋯</button></span>' : "") + "</div></div></div>";
     }).join("");
