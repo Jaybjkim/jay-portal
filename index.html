@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>제이부동산 포털</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="제이부동산">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  #app { position: fixed; left: 0; right: 0; top: 0; bottom: 0; width: 100%; height: 100%; border: 0; display: block;
+         padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; }
+  #bar { display: none; position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 10;
+         background: #1e293b; color: #fff; border-radius: 14px; padding: 12px 12px 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.3);
+         align-items: center; gap: 10px; font-size: 14px; line-height: 1.45; max-width: 520px; margin: 0 auto; }
+  #bar.on { display: flex; }
+  #bar .t { flex: 1; }
+  #bar .t b { color: #fdba74; }
+  #bar button { height: 38px; padding: 0 14px; border-radius: 10px; border: 0; font-weight: 800; font-size: 14px; cursor: pointer; font-family: inherit; white-space: nowrap; }
+  #bar .go { background: #ea580c; color: #fff; }
+  #bar .no { background: transparent; color: #94a3b8; padding: 0 6px; }
+</style>
+</head>
+<body>
+<iframe id="app" allow="clipboard-read; clipboard-write; geolocation; fullscreen" title="제이부동산 포털"></iframe>
+<div id="bar"><div class="t" id="barT"></div><button class="go" id="barGo"></button><button class="no" id="barNo">나중에</button></div>
+
+<script src="config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
+<script>
+(function () {
+  var CFG = window.JAY_CFG || {};
+  var ua = navigator.userAgent || "";
+  var IOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var STANDALONE = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  var PLAT = (IOS ? "iPhone" : /Android/.test(ua) ? "Android" : "PC") + (STANDALONE ? " 앱" : " 브라우저");
+  var CAN_PUSH = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  var inner = null, innerOrigin = "", user = null, fcmTok = "", saved = "";
+
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ""; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return ""; } }
+
+  // 1) 업무프로그램 띄우기 (자동로그인 키가 있으면 같이 넘김 → 아이폰도 매번 로그인 안 함)
+  var rk = ls("jay_rk"), url = CFG.appUrl, q = new URLSearchParams(location.search);
+  if (q.get("rk")) { rk = q.get("rk"); ls("jay_rk", rk); }
+  if (rk) url += (url.indexOf("?") < 0 ? "?" : "&") + "rk=" + encodeURIComponent(rk);
+  document.getElementById("app").src = url;
+
+  // 2) 아이콘 숫자
+  function badge(n) {
+    try { if (!navigator.setAppBadge) return; n = parseInt(n, 10) || 0; if (n > 0) navigator.setAppBadge(n); else navigator.clearAppBadge(); } catch (e) {}
+  }
+
+  // 3) 업무프로그램과 대화 (구글 앱스크립트 화면에서 온 신호만 받음)
+  function send(msg) { if (inner) try { inner.postMessage(msg, innerOrigin); } catch (e) {} }
+  window.addEventListener("message", function (e) {
+    if (!/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(e.origin)) return;
+    var d = e.data || {};
+    if (!d.jay) return;
+    inner = e.source; innerOrigin = e.origin;
+    if (d.jay === "hello") send({ jay: "shell", hasRk: !!ls("jay_rk"), plat: PLAT, canPush: CAN_PUSH && (!IOS || STANDALONE), perm: CAN_PUSH ? Notification.permission : "none" });
+    else if (d.jay === "user") { user = d.uid || null; saved = ""; if (user) startPush(false); else bar(""); }
+    else if (d.jay === "rk") { if (d.rk) ls("jay_rk", d.rk); else ls("jay_rk", null); }
+    else if (d.jay === "badge") badge(d.n);
+    else if (d.jay === "logout") { user = null; ls("jay_rk", null); badge(0); bar(""); }
+    else if (d.jay === "fcmSaved") {
+      if (d.ok) { saved = fcmTok; ls("jay_saved", user + "|" + fcmTok); bar(""); if (d.isNew) toast("🔔 알림이 켜졌습니다. 테스트 알림을 보냈어요."); }
+      else toast("알림 등록 실패: " + (d.msg || ""));
+    }
+    else if (d.jay === "pushOn") startPush(true);   // 업무프로그램 화면의 [알림 켜기]
+  });
+
+  // 4) 알림 켜기 안내 띠
+  var barT = document.getElementById("barT"), barGo = document.getElementById("barGo"), barEl = document.getElementById("bar");
+  function bar(kind) {
+    if (!kind) { barEl.className = ""; return; }
+    if (ls("jay_snooze") && Date.now() < +ls("jay_snooze")) return;
+    if (kind === "ios-home") {
+      barT.innerHTML = "📱 일정 알림을 받으려면 <b>공유 ⬆️ → 홈 화면에 추가</b> 후 그 아이콘으로 여세요.";
+      barGo.style.display = "none";
+    } else {
+      barT.innerHTML = "🔔 일정 <b>30분 전·10분 전</b> 알림을 이 휴대폰으로 받을까요?";
+      barGo.style.display = ""; barGo.innerText = "알림 켜기";
+    }
+    barEl.className = "on";
+  }
+  barGo.onclick = function () { startPush(true); };
+  document.getElementById("barNo").onclick = function () { ls("jay_snooze", String(Date.now() + 86400000)); bar(""); };
+  function toast(t) {
+    barT.innerHTML = t; barGo.style.display = "none"; barEl.className = "on";
+    setTimeout(function () { if (barT.innerHTML === t) bar(""); }, 5000);
+  }
+
+  // 5) 알림 주소(FCM 토큰) 받아서 업무프로그램에 등록
+  var reg = null, msging = null;
+  function startPush(byUser) {
+    if (!user) return;
+    if (IOS && !STANDALONE) return bar("ios-home");
+    if (!CAN_PUSH || !CFG.vapidKey || /여기에/.test(CFG.vapidKey)) return;
+    if (Notification.permission === "denied") { if (byUser) toast("알림이 차단돼 있습니다. 휴대폰 설정에서 이 앱의 알림을 허용해 주세요."); return; }
+    if (Notification.permission === "default" && !byUser) return bar("ask");
+    var p = Notification.permission === "granted" ? Promise.resolve("granted") : Notification.requestPermission();
+    Promise.resolve(p).then(function (perm) {
+      if (perm !== "granted") { bar(""); return; }
+      if (!msging) { firebase.initializeApp(CFG.firebase); msging = firebase.messaging(); msging.onMessage(function (pl) { var dd = (pl && pl.data) || {}; if (dd.badge !== "" && dd.badge != null) badge(dd.badge); }); }
+      return (reg ? Promise.resolve(reg) : navigator.serviceWorker.register("sw.js")).then(function (r) {
+        reg = r;
+        return msging.getToken({ vapidKey: CFG.vapidKey, serviceWorkerRegistration: r });
+      }).then(function (tok) {
+        if (!tok) return;
+        fcmTok = tok;
+        if (ls("jay_saved") === user + "|" + tok && !byUser) return;   // 이미 등록된 주소면 생략 (하루 한 번은 다시 보냄)
+        send({ jay: "fcm", tok: tok, plat: PLAT });
+      });
+    }).catch(function (err) { toast("알림을 켜지 못했습니다: " + (err && err.message ? err.message : err)); });
+  }
+  // 하루에 한 번은 주소를 다시 확인 (주소가 바뀌는 경우 대비)
+  if (ls("jay_saved_day") !== new Date().toDateString()) { ls("jay_saved", null); ls("jay_saved_day", new Date().toDateString()); }
+})();
+</script>
+</body>
+</html>
