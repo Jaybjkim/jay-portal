@@ -274,7 +274,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b1.9";
+const VER = "b2.0";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -672,14 +672,38 @@ function toggleMenu(btn, items) {
 function editPost(el) {
   const p = el._p, body = el.querySelector(".pbody");
   el._editing = true;
-  body.innerHTML = '<div class="edit-box" style="padding:8px 16px"><textarea></textarea><div class="bar"><button class="btn" data-e="no">취소</button><button class="btn pri" data-e="ok">저장</button></div></div>' + filesHtml(p.files);
+  body.innerHTML = '<div class="edit-box" style="padding:8px 16px"><textarea></textarea><div class="echips chips"></div><div class="eprog" hidden><div class="prog"><i></i></div><div class="progt"></div></div>' +
+    '<div class="bar"><button class="btn" data-e="att" style="margin-right:auto">📎 첨부 추가</button><input type="file" multiple hidden data-e="file"><button class="btn" data-e="no">취소</button><button class="btn pri" data-e="ok">저장</button></div></div>' + filesHtml(p.files);
   const ta = body.querySelector("textarea"); ta.value = p.text || ""; ta.focus();
+  const add = [], fin = body.querySelector('[data-e="file"]');
+  const showAdd = () => { body.querySelector(".echips").innerHTML = add.map((f, i) => '<div class="chip"><div class="ic">📎</div><span>' + esc(f.name) + " · " + size(f.size) + '</span><button data-x="' + i + '">✕</button></div>').join(""); };
+  body.querySelector('[data-e="att"]').onclick = () => fin.click();
+  fin.onchange = () => { addFiles(add, [...fin.files]); fin.value = ""; showAdd(); };
+  body.querySelector(".echips").onclick = (e) => { const x = e.target.closest("[data-x]"); if (x) { add.splice(+x.dataset.x, 1); showAdd(); } };
   body.querySelector('[data-e="no"]').onclick = () => { el._editing = false; el._bodyKey = ""; updatePost(el, el._p); };
   body.querySelector('[data-e="ok"]').onclick = async () => {
     const t = ta.value.trim();
-    if (!t && !(p.files || []).length) return toast("내용을 입력하세요");
-    el._editing = false; el._bodyKey = "";
-    try { await updateDoc(C.post(p.gid, p.id), { text: t, et: serverTimestamp() }); } catch (err) { toast("⚠️ " + fsErr(err)); updatePost(el, el._p); }
+    if (!t && !(p.files || []).length && !add.length) return toast("내용을 입력하세요");
+    const okBtn = body.querySelector('[data-e="ok"]'); if (okBtn.disabled) return; okBtn.disabled = true;
+    try {
+      const nf = add.length ? await uploadAll(add, body.querySelector(".eprog")) : [];
+      const up = { et: serverTimestamp() };
+      if (t !== (p.text || "")) up.text = t;
+      if (nf.length) up.files = [...(p.files || []), ...nf];
+      if (up.text === undefined && !nf.length) { el._editing = false; el._bodyKey = ""; updatePost(el, el._p); return; }
+      el._editing = false; el._bodyKey = "";
+      await updateDoc(C.post(p.gid, p.id), up);
+      if (nf.length) {   // 첨부를 더하면 댓글로 남김 (누가 무엇을 추가했는지 기록 + 알림)
+        const txt = "📎 첨부파일 " + nf.length + "개를 추가했습니다: " + nf.map((f) => f.n).join(", ");
+        await addDoc(C.cmts(p.gid, p.id), { uid: S.me.id, uname: S.me.name, text: txt, files: [], ct: serverTimestamp(), sys: 1 });
+        await updateDoc(C.post(p.gid, p.id), { nc: increment(1), lc: serverTimestamp() }).catch(() => {});
+        markRead(p.gid, 60000);
+        if (p.gid !== "mine") {
+          const c = S.cm.get(p.id), to = [...new Set([p.uid, ...((c && c.list) || []).map((x) => x.uid)])].filter((u) => u !== S.me.id);
+          toPortal({ jayBoard: "notify", kind: "cmt", pid: p.id, g: gname(p.gid), txt, to });
+        }
+      }
+    } catch (err) { toast("⚠️ " + fsErr(err)); el._editing = false; el._bodyKey = ""; updatePost(el, el._p); }
   };
 }
 async function delPost(p) {
@@ -1022,7 +1046,14 @@ $("impFile").onchange = async (e) => {
         const wantU = p.uid || S.me.id;
         if (o.uid !== wantU) { up.uid = wantU; up.uname = p.uname || S.me.name; }
         if (p.text != null && o.text !== String(p.text)) up.text = String(p.text);
-        if (Object.keys(up).length) { await updateDoc(ref, up); fixed++; } else skip++;
+        let cfix = 0;
+        for (const c of (Array.isArray(p.cm) ? p.cm : [])) {
+          const cid = String(c.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40); if (!cid) continue;
+          const cref = doc(C.cmts(o.gid, id), cid), cs = await getDoc(cref);
+          if (cs.exists() && cs.data().text !== String(c.text || "")) { await updateDoc(cref, { text: String(c.text || "") }); cfix++; }
+        }
+        if (Object.keys(up).length) await updateDoc(ref, up);
+        if (Object.keys(up).length || cfix) fixed++; else skip++;
         continue;
       }
       const files = await impFiles(p.imgs);
