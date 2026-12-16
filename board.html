@@ -104,7 +104,7 @@
   .ab { border: 1px solid #e5e7eb; background: #fff; border-radius: 7px; padding: 4px 9px; font-size: 12.5px; color: #475569; display: inline-flex; align-items: center; gap: 4px; }
   .ab.on { border-color: #fb923c; color: #c2410c; background: #fff7ed; }
   .menu-pop { position: relative; }
-  .menu-pop .mp { position: absolute; right: 0; top: 30px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 24px rgba(0,0,0,.12); z-index: 5; min-width: 110px; overflow: hidden; }
+  .menu-pop .mp { position: absolute; right: 0; bottom: 30px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 24px rgba(0,0,0,.12); z-index: 5; min-width: 110px; overflow: hidden; }
   .menu-pop .mp button { display: block; width: 100%; text-align: left; border: 0; background: #fff; padding: 9px 12px; }
   .menu-pop .mp button:hover { background: #f8fafc; }
   .edit-box textarea { width: 100%; min-height: 120px; border: 1px solid #fb923c; border-radius: 8px; padding: 10px; line-height: 1.55; resize: vertical; }
@@ -235,7 +235,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b1.1";
+const VER = "b1.2";
 const MAX_FILE_MB = 500;           // 파일 하나 최대 크기
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
