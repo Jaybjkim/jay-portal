@@ -156,6 +156,19 @@
   #gm .gr input.c1 { flex: 0 0 100px; }
   #gm .gr button { border: 1px solid #e5e7eb; background: #fff; border-radius: 6px; padding: 0 8px; }
 
+  /* 💾 저장소 (대표) */
+  .stor { margin-top: 12px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px; cursor: pointer; }
+  .stor .t { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; color: #334155; }
+  .stor .bar { height: 7px; background: #f1f5f9; border-radius: 4px; overflow: hidden; margin: 7px 0 4px; }
+  .stor .bar i { display: block; height: 100%; background: #22c55e; width: 0; }
+  .stor .bar i.warn { background: #f59e0b; } .stor .bar i.full { background: #ef4444; }
+  .stor .s { font-size: 11.5px; color: #94a3b8; }
+  #st .mrow { display: flex; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+  #st .mrow b { font-weight: 700; }
+  #st select { height: 34px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0 8px; }
+  #stLog { margin-top: 10px; font-size: 12.5px; color: #475569; white-space: pre-wrap; background: #f8fafc; border-radius: 8px; padding: 8px; display: none; }
+  .media .m .drv { position: absolute; left: 4px; top: 4px; background: rgba(15,23,42,.75); color: #fff; font-size: 10.5px; padding: 2px 5px; border-radius: 5px; }
+  .media a.m { display: block; }
   #ov { display: none; }
   @media (max-width: 860px) {
     #menuBtn { display: block; }
@@ -194,7 +207,14 @@
       <button data-v="bm">🔖 북마크</button>
     </div>
     <div id="groups"></div>
-    <div class="side-foot" id="sideFoot" hidden><button id="gmBtn">⚙️ 그룹 관리 (대표)</button></div>
+    <div class="side-foot" id="sideFoot" hidden>
+      <button id="gmBtn">⚙️ 그룹 관리 (대표)</button>
+      <div class="stor" id="stor" title="눌러서 자세히 보기 · 드라이브로 보내기">
+        <div class="t"><span>💾 저장소 (사진·영상)</span><span id="storT">…</span></div>
+        <div class="bar"><i id="storBar"></i></div>
+        <div class="s" id="storS">확인 중…</div>
+      </div>
+    </div>
   </aside>
   <main id="main"><div id="col">
     <div id="ttl"><h2 id="ttlT">전체 소식</h2><span class="sub" id="ttlS"></span></div>
@@ -226,6 +246,21 @@
     <span><button class="btn" id="gmCancel">취소</button> <button class="btn pri" id="gmSave">저장</button></span>
   </div>
 </div></div>
+<div id="st" style="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:90;display:none;align-items:center;justify-content:center;padding:16px"><div class="box" style="background:#fff;border-radius:14px;width:100%;max-width:480px;max-height:88vh;overflow:auto;padding:16px">
+  <h3 style="margin:0 0 4px">💾 저장소 · 드라이브로 보내기</h3>
+  <div class="hint" style="color:#64748b;font-size:12.5px;margin-bottom:10px;line-height:1.55">Firebase 무료 5GB 중 사용량입니다. 차 가면 오래된 달의 사진·영상을 대표님 구글드라이브 <b>'5. 아지트 보관'</b> 폴더로 보내세요. 글에는 미리보기가 그대로 남고, 누르면 드라이브에서 열립니다(직원도 보기·다운로드 가능, 수정·삭제 불가).</div>
+  <div id="stSum" style="font-weight:800;margin-bottom:6px"></div>
+  <div id="stMonths"></div>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+    <select id="stUntil"></select><span style="font-size:13px">까지 올린 것</span>
+    <button class="btn pri" id="stGo">드라이브로 보내기</button>
+  </div>
+  <div id="stLog"></div>
+  <div style="display:flex;justify-content:space-between;margin-top:12px">
+    <a id="stFolder" target="_blank" rel="noopener" style="font-size:13px">📂 보관 폴더 열기</a>
+    <button class="btn" id="stClose">닫기</button>
+  </div>
+</div></div>
 <div id="toast"></div>
 
 <script src="config.js"></script>
@@ -235,7 +270,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b1.3";
+const VER = "b1.4";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -273,8 +308,14 @@ window.addEventListener("message", (e) => {
   if (d.jayBoard === "auth") start(d);
   else if (d.jayBoard === "authFail") bootMsg("⚠️ " + (d.msg || "게시판을 열 수 없습니다."));
   else if (d.jayBoard === "open" && d.pid) openPost(String(d.pid));
+  else if (d.jayBoard === "apiRes" && API_WAIT[d.id]) { API_WAIT[d.id](d.res || {}); delete API_WAIT[d.id]; }
   else if (d.jayBoard === "logout") { try { signOut(auth); } catch (x) {} bootMsg("로그아웃되었습니다."); }
 });
+// 포털 서버 기능 부르기 (대표 저장소 관리)
+const API_WAIT = {}; let apiSeq = 0;
+function portalApi(name, args) {
+  return new Promise((res) => { const id = "a" + (++apiSeq); API_WAIT[id] = res; toPortal({ jayBoard: "api", id, name, args: args || [] }); });
+}
 // 활동 신호 (포털 자동잠금 타이머용)
 let actAt = 0;
 ["pointerdown", "keydown", "scroll", "touchstart"].forEach((ev) => window.addEventListener(ev, () => {
@@ -304,7 +345,7 @@ async function start(d) {
     $("meAv").textContent = initial(S.me.name); $("meName").textContent = S.me.name; $("meRole").textContent = S.me.boss ? "대표" : "직원";
     $("sideFoot").hidden = !S.me.boss;
     $("boot").hidden = true; $("app").hidden = false;
-    if (first) { watchMeta(); watchReads(); watchRecent(); }
+    if (first) { watchMeta(); watchReads(); watchRecent(); if (S.me.boss) loadStorage(); }
     if (S.openPid) openPost(S.openPid); else if (first) setView({ t: "all" });
   } catch (e) {
     bootMsg("⚠️ 게시판 로그인 실패<br><small>" + esc(e.code || e.message || e) + "</small><br><small>Firebase 설정(Authentication 시작하기)을 확인해 주세요.</small>");
@@ -564,11 +605,13 @@ function filesHtml(files) {
   if (media.length) {
     h += '<div class="media' + (media.length === 1 ? " one" : "") + '">' + media.map((f) => {
       const i = files.indexOf(f), vid = /^video\//.test(f.t);
-      const th = f.tu || (vid ? "" : f.u);
-      return '<div class="m" data-act="lb" data-i="' + i + '">' + (th ? '<img loading="lazy" src="' + esc(th) + '" alt="">' : '<div class="nv">🎬 ' + esc(f.n) + "</div>") + (vid ? '<div class="pl">▶</div>' : "") + "</div>";
+      const th = f.tu || (vid || f.d ? "" : f.u);
+      const inner = (th ? '<img loading="lazy" src="' + esc(th) + '" alt="">' : '<div class="nv">' + (vid ? "🎬 " : "🖼️ ") + esc(f.n) + "</div>") + (vid ? '<div class="pl">▶</div>' : "");
+      if (f.d) return '<a class="m" href="' + esc(f.du) + '" target="_blank" rel="noopener" title="구글드라이브에서 보기·다운로드">' + inner + '<span class="drv">📦 드라이브</span></a>';
+      return '<div class="m" data-act="lb" data-i="' + i + '">' + inner + "</div>";
     }).join("") + "</div>";
   }
-  if (other.length) h += '<div class="flist">' + other.map((f) => '<a href="' + esc(f.u) + '" target="_blank" rel="noopener">📄 <span>' + esc(f.n) + '</span> <small style="color:#94a3b8">' + size(f.s) + "</small></a>").join("") + "</div>";
+  if (other.length) h += '<div class="flist">' + other.map((f) => '<a href="' + esc(f.u || f.du) + '" target="_blank" rel="noopener">' + (f.d ? "📦" : "📄") + ' <span>' + esc(f.n) + '</span> <small style="color:#94a3b8">' + size(f.s) + (f.d ? " · 드라이브" : "") + "</small></a>").join("") + "</div>";
   return h + "</div>";
 }
 
@@ -863,7 +906,7 @@ function videoThumb(file) {
 const LB = { list: [], i: 0 };
 function openLb(owner, i) {
   if (!owner) return;
-  LB.list = (owner.files || []).filter((f) => /^image\/|^video\//.test(f.t || ""));
+  LB.list = (owner.files || []).filter((f) => /^image\/|^video\//.test(f.t || "") && !f.d);
   LB.i = Math.max(0, LB.list.indexOf(owner.files[i]));
   showLb(); $("lb").classList.add("on");
 }
@@ -906,6 +949,47 @@ $("gmSave").onclick = async () => {
   const hidden = (S.allGroups || []).filter((g) => !g.name && !list.some((x) => x.id === g.id));
   try { await setDoc(C.meta(), { list: [...list, mineG, ...hidden], at: serverTimestamp() }); $("gm").classList.remove("on"); toast("그룹을 저장했습니다"); }
   catch (err) { toast("⚠️ " + fsErr(err)); }
+};
+
+// ---------------------------------------------------------------- 💾 저장소 현황 · 드라이브로 보내기 (대표)
+const ST = { data: null };
+async function loadStorage() {
+  const r = await portalApi("apiAgitUsage");
+  if (!r || !r.ok) { $("storS").textContent = (r && r.msg) || "확인 실패"; return; }
+  ST.data = r;
+  const gb = r.total.b / 1073741824, pct = Math.min(100, (gb / (r.freeGB || 5)) * 100);
+  $("storT").textContent = (gb < 1 ? Math.round(r.total.b / 1048576) + "MB" : gb.toFixed(2) + "GB") + " / " + (r.freeGB || 5) + "GB";
+  const bar = $("storBar"); bar.style.width = Math.max(1, pct) + "%"; bar.className = pct >= 90 ? "full" : pct >= 70 ? "warn" : "";
+  $("storS").textContent = Math.round(pct) + "% 사용 · 파일 " + r.total.n + "개" + (pct >= 70 ? " · 드라이브로 보낼 때가 됐어요" : "");
+}
+$("stor").onclick = () => { renderSt(); $("st").style.display = "flex"; loadStorage().then(renderSt); };
+$("stClose").onclick = () => ($("st").style.display = "none");
+function renderSt() {
+  const r = ST.data;
+  if (!r) { $("stSum").textContent = "확인 중…"; return; }
+  $("stFolder").href = r.folderUrl;
+  $("stSum").textContent = "전체 " + size(r.total.b) + " (파일 " + r.total.n + "개)";
+  $("stMonths").innerHTML = r.months.length ? r.months.map((m) => '<div class="mrow"><span>' + m.m.replace("-", "년 ") + '월</span><b>' + size(m.b) + ' <small style="color:#94a3b8;font-weight:400">(' + m.n + "개)</small></b></div>").join("") : '<div class="mrow"><span>아직 올린 사진·영상이 없습니다</span></div>';
+  const cur = new Date().toISOString().slice(0, 7);
+  const opts = r.months.map((m) => m.m).filter((m) => m < cur);
+  $("stUntil").innerHTML = opts.length ? opts.map((m) => '<option value="' + m + '">' + m.replace("-", "년 ") + "월</option>").join("") : '<option value="">(이번 달 것만 있음)</option>';
+  if (opts.length) $("stUntil").value = opts[opts.length - 1];
+  $("stGo").disabled = !opts.length;
+}
+$("stGo").onclick = async () => {
+  const until = $("stUntil").value; if (!until) return;
+  if (!confirm(until.replace("-", "년 ") + "월까지 올린 글의 사진·영상·파일을 구글드라이브 '5. 아지트 보관' 폴더로 보낼까요?\n\n· 글에는 미리보기가 남고, 누르면 드라이브에서 열립니다\n· 양이 많으면 몇 분 걸립니다 (이 창을 닫지 마세요)")) return;
+  const log = $("stLog"); log.style.display = "block"; $("stGo").disabled = true;
+  let total = 0, mb = 0, round = 0;
+  try {
+    while (true) {
+      round++; log.textContent = "⏳ 보내는 중… (" + round + "회차, 지금까지 " + total + "개 · " + mb + "MB)";
+      const r = await portalApi("apiAgitArchive", [until]);
+      if (!r || !r.ok) { log.textContent = "⚠️ " + ((r && r.msg) || "실패") + "\n(지금까지 " + total + "개 보냄)"; break; }
+      total += r.moved || 0; mb += r.mb || 0;
+      if (!r.more) { log.textContent = "✅ 완료: " + total + "개 (" + mb + "MB)를 드라이브로 보냈습니다." + (r.log ? "\n" + r.log : ""); break; }
+    }
+  } finally { $("stGo").disabled = false; await loadStorage(); renderSt(); }
 };
 
 // ---------------------------------------------------------------- 작은 도구들
