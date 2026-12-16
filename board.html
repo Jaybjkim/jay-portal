@@ -274,7 +274,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b1.8";
+const VER = "b1.9";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -978,6 +978,14 @@ $("gmSave").onclick = async () => {
 //   파일 형식 { posts: [{ id, g:"그룹 이름", text, imgs:[{ n, t, b64 }] }] } · 위에 있는 글이 최신으로 보임
 //   같은 파일을 다시 올려도 이미 올라간 글(id 같음)은 건너뜀 · 알림은 안 보냄
 $("impBtn").onclick = () => $("impFile").click();
+async function impFiles(list) {
+  const out = [];
+  for (const im of list || []) {
+    const bin = Uint8Array.from(atob(im.b64), (c) => c.charCodeAt(0));
+    out.push(await uploadOne(new File([bin], im.n, { type: im.t || "application/octet-stream" }), () => {}, null));
+  }
+  return out;
+}
 $("impFile").onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
@@ -992,7 +1000,8 @@ $("impFile").onchange = async (e) => {
   const miss = [...new Set(posts.map((p) => p.g).filter((n) => !byName[n]))];
   if (miss.length) { say("⚠️ 이런 그룹이 없습니다: " + miss.join(", ") + " — 그룹 이름을 맞춘 뒤 다시 하세요"); return; }
   const cnt = {}; posts.forEach((p) => { cnt[p.g] = (cnt[p.g] || 0) + 1; });
-  say("📥 " + Object.keys(cnt).map((k) => k + " " + cnt[k] + "건").join(" · ") + " — 이대로 올릴까요? (직원 알림은 안 갑니다)");
+  const ncm = posts.reduce((a, p) => a + ((p.cm && p.cm.length) || 0), 0);
+  say("📥 " + Object.keys(cnt).map((k) => k + " " + cnt[k] + "건").join(" · ") + (ncm ? " · 댓글 " + ncm + "건" : "") + " — 이대로 올릴까요? (직원 알림은 안 갑니다)");
   $("impAsk").hidden = false;
   const go = await new Promise((res) => { $("impGo").onclick = () => res(true); $("impNo").onclick = () => res(false); });
   $("impAsk").hidden = true;
@@ -1010,18 +1019,24 @@ $("impFile").onchange = async (e) => {
       const old = await getDoc(ref);
       if (old.exists()) {   // 이미 올라간 글: 글쓴이·내용이 파일과 다르면 파일대로 고침 (사진은 그대로)
         const o = old.data(), up = {};
-        if (o.uid !== S.me.id) { up.uid = S.me.id; up.uname = S.me.name; }
+        const wantU = p.uid || S.me.id;
+        if (o.uid !== wantU) { up.uid = wantU; up.uname = p.uname || S.me.name; }
         if (p.text != null && o.text !== String(p.text)) up.text = String(p.text);
         if (Object.keys(up).length) { await updateDoc(ref, up); fixed++; } else skip++;
         continue;
       }
-      const files = [];
-      for (const im of p.imgs || []) {
-        const bin = Uint8Array.from(atob(im.b64), (c) => c.charCodeAt(0));
-        files.push(await uploadOne(new File([bin], im.n, { type: im.t }), () => {}, null));
+      const files = await impFiles(p.imgs);
+      const cms = Array.isArray(p.cm) ? p.cm : [];
+      const lastC = cms.length ? Math.max(...cms.map((c) => +c.ct || 0)) : 0;
+      const data = { gid: byName[p.g], uid: p.uid || S.me.id, uname: p.uname || (p.uid ? "" : S.me.name), text: String(p.text || ""), files,
+        ct: Timestamp.fromMillis(+p.ct || (base - i * 60000)), nc: cms.length, imp: p.imp || "old" };
+      if (lastC) data.lc = Timestamp.fromMillis(lastC);
+      await setDoc(ref, data);
+      for (let j = 0; j < cms.length; j++) {   // 댓글 (원래 글쓴이·날짜 그대로)
+        const c = cms[j];
+        await setDoc(doc(C.cmts(data.gid, id), String(c.id || ("c" + j)).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || ("c" + j)),
+          { uid: c.uid || S.me.id, uname: c.uname || "", text: String(c.text || ""), files: await impFiles(c.imgs), ct: Timestamp.fromMillis(+c.ct || Date.now()) });
       }
-      await setDoc(ref, { gid: byName[p.g], uid: S.me.id, uname: S.me.name, text: String(p.text || ""), files,
-        ct: Timestamp.fromMillis(base - i * 60000), nc: 0, imp: "old" });
       ok++;
     } catch (err) { fail++; console.warn("가져오기 실패", p.id, err); }
   }
