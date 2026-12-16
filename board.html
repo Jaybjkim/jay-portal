@@ -272,7 +272,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b1.5";
+const VER = "b1.6";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -581,7 +581,7 @@ function updatePost(el, p) {
   el._p = p;
   const gid = p.gid;
   if (o.gid !== p.gid) el.querySelector(".gh").innerHTML = '<a data-act="grp">' + esc(gname(gid)) + "</a>" + (gid === "mine" ? '<span>🔒 나만 보기</span>' : "");
-  const head = '<div class="av">' + esc(initial(p.uname)) + '</div><div><b>' + esc(p.uname || "") + '</b><div class="tm">' + fmtTime(p.ct) + (p.et ? " · 수정됨" : "") + (p.imp === "old" ? " · 엑셀에서 옮김" : p.imp ? " · 아지트에서 옮김" : "") + "</div></div>";
+  const head = '<div class="av">' + esc(initial(p.uname)) + '</div><div><b>' + esc(p.uname || "") + '</b><div class="tm">' + fmtTime(p.ct) + (p.et ? " · 수정됨" : "") + (p.imp && p.imp !== "old" ? " · 아지트에서 옮김" : "") + "</div></div>";
   if (el._head !== head) { el.querySelector(".pa").innerHTML = head; el._head = head; }
   const bodyKey = (p.text || "") + "|" + JSON.stringify(p.files || []) + "|" + (S.view.q || "");
   if (el._bodyKey !== bodyKey && !el._editing) {
@@ -975,7 +975,7 @@ $("impFile").onchange = async (e) => {
   if (!go) { say("그만뒀습니다"); return; }
   $("impBtn").disabled = true;
   const base = Date.now();
-  let ok = 0, skip = 0, fail = 0;
+  let ok = 0, skip = 0, fail = 0, fixed = 0;
   for (let i = 0; i < posts.length; i++) {
     const p = posts[i];
     say("올리는 중 " + (i + 1) + " / " + posts.length + " … (창을 닫지 마세요)");
@@ -983,19 +983,23 @@ $("impFile").onchange = async (e) => {
       const id = String(p.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
       if (!id) throw new Error("id 없음");
       const ref = doc(C.posts(), id);
-      if ((await getDoc(ref)).exists()) { skip++; continue; }
+      const old = await getDoc(ref);
+      if (old.exists()) {   // 이미 올라간 글: 글쓴이만 대표로 맞춤 (예전 방식으로 올린 글 고치기)
+        if (old.data().uid !== S.me.id) { await updateDoc(ref, { uid: S.me.id, uname: S.me.name }); fixed++; } else skip++;
+        continue;
+      }
       const files = [];
       for (const im of p.imgs || []) {
         const bin = Uint8Array.from(atob(im.b64), (c) => c.charCodeAt(0));
         files.push(await uploadOne(new File([bin], im.n, { type: im.t }), () => {}, null));
       }
-      await setDoc(ref, { gid: byName[p.g], uid: "old", uname: data.author || "이전 부동산", text: String(p.text || ""), files,
+      await setDoc(ref, { gid: byName[p.g], uid: S.me.id, uname: S.me.name, text: String(p.text || ""), files,
         ct: Timestamp.fromMillis(base - i * 60000), nc: 0, imp: "old" });
       ok++;
     } catch (err) { fail++; console.warn("가져오기 실패", p.id, err); }
   }
   $("impBtn").disabled = false; S.searchCache = null;
-  say("✅ 끝: 새로 올림 " + ok + "건" + (skip ? " · 이미 있어서 건너뜀 " + skip + "건" : "") + (fail ? " · ⚠️ 실패 " + fail + "건 (같은 파일을 한 번 더 올리면 실패한 것만 다시 올라감)" : ""));
+  say("✅ 끝: 새로 올림 " + ok + "건" + (fixed ? " · 글쓴이 고침 " + fixed + "건" : "") + (skip ? " · 이미 있어서 건너뜀 " + skip + "건" : "") + (fail ? " · ⚠️ 실패 " + fail + "건 (같은 파일을 한 번 더 올리면 실패한 것만 다시 올라감)" : ""));
 };
 
 // ---------------------------------------------------------------- 💾 저장소 현황 · 드라이브로 보내기 (대표)
