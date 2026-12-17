@@ -187,6 +187,17 @@
   }
 .nw{display:inline-block;margin-left:6px;padding:0 6px;border-radius:8px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:17px}
 .nw.c{background:#f97316}
+/* b2.3 휴대폰: 글쓰기 칸 숨기고 오른쪽 아래 ✏️ 버튼 → 전체 화면 글쓰기 */
+#fab{display:none}
+#cmpX{display:none}
+@media (max-width: 860px) {
+  #composer{display:none}
+  body.cmpOpen #composer:not([hidden]){display:block;position:fixed;inset:0;z-index:60;margin:0;border-radius:0;border:0;overflow:auto;padding:14px 12px calc(20px + env(safe-area-inset-bottom,0px))}
+  body.cmpOpen #cmpText{min-height:45vh}
+  body.cmpOpen #cmpX{display:inline-block;margin-left:auto}
+  #fab{display:flex;position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom,0px));width:56px;height:56px;border-radius:50%;border:0;background:#ea580c;color:#fff;font-size:24px;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(234,88,12,.4);z-index:30}
+  #fab[hidden], body.cmpOpen #fab{display:none}
+}
 </style>
 </head>
 <body>
@@ -222,7 +233,7 @@
     <div id="ttl"><h2 id="ttlT">전체 소식</h2><span class="sub" id="ttlS"></span></div>
     <div id="notice" class="card notice" hidden></div>
     <div id="composer" class="card">
-      <div class="row1"><select id="cmpGroup"></select></div>
+      <div class="row1"><select id="cmpGroup"></select><button class="btn" id="cmpX" type="button">✕ 닫기</button></div>
       <textarea id="cmpText" placeholder="새 글을 입력하세요 (사진·동영상·파일 첨부 가능)"></textarea>
       <div class="chips" id="cmpChips"></div>
       <div id="cmpProg" hidden><div class="prog"><i></i></div><div class="progt"></div></div>
@@ -236,6 +247,7 @@
     <div id="feed"></div>
     <button class="btn" id="moreBtn" hidden>이전 글 더 보기</button>
   </div></main>
+  <button id="fab" title="글쓰기">✏️</button>
 </div>
 
 <div id="lb"><button class="x" title="닫기">✕</button><button class="nav pv">‹</button><button class="nav nx">›</button><div id="lbIn"></div><a class="dl" id="lbDl" target="_blank" rel="noopener">원본 열기 / 저장</a></div>
@@ -274,7 +286,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b2.2";
+const VER = "b2.3";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -479,7 +491,7 @@ function setTitle() {
 function setView(v) {
   S.view = v; S.lim = PAGE; S.openPid = v.t === "one" ? v.pid : "";
   if (v.t !== "s") $("q").value = "";
-  $("composer").hidden = v.t === "bm" || v.t === "s" || v.t === "one";
+  $("composer").hidden = v.t === "bm" || v.t === "s" || v.t === "one"; cmpSync();
   fillGroupSelect(); setTitle(); renderSide();
   clearFeed(); showNotice("");
   if (v.t === "g") markRead(v.gid);
@@ -543,7 +555,7 @@ $("q").addEventListener("search", () => { if (!$("q").value.trim() && S.view.t =
 function doSearch() {
   const q = $("q").value.trim();
   if (!q) { if (S.view.t === "s") setView({ t: "all" }); return; }
-  S.view = { t: "s", q }; setTitle(); clearFeed(); $("composer").hidden = true; renderSide(); runSearch(q); closeSide();
+  S.view = { t: "s", q }; setTitle(); clearFeed(); $("composer").hidden = true; cmpSync(); renderSide(); runSearch(q); closeSide();
 }
 async function runSearch(q) {
   $("feed").innerHTML = '<div class="empty"><div class="sp" style="margin:0 auto 10px"></div>찾는 중...</div>';
@@ -821,6 +833,9 @@ function addFiles(arr, list) {
     arr.push(f);
   });
 }
+function cmpSync() { $("fab").hidden = $("composer").hidden; if ($("composer").hidden) document.body.classList.remove("cmpOpen"); }
+$("fab").onclick = () => { document.body.classList.add("cmpOpen"); setTimeout(() => $("cmpText").focus(), 50); };
+$("cmpX").onclick = () => document.body.classList.remove("cmpOpen");
 $("cmpGo").onclick = async () => {
   const text = $("cmpText").value.trim(), gid = S.view.t === "g" ? S.view.gid : $("cmpGroup").value;
   if (!gid) { toast("그룹을 먼저 고르세요"); $("cmpGroup").focus(); return; }
@@ -835,6 +850,7 @@ $("cmpGo").onclick = async () => {
     if (gid !== "mine") toPortal({ jayBoard: "notify", kind: "post", pid: ref.id, g: gname(gid), txt: text || "📎 첨부 " + files.length + "개" });
     S.searchCache = null;
     if (S.view.t !== "g" && S.view.t !== "all") setView({ t: "g", gid });
+    document.body.classList.remove("cmpOpen");
     toast("올렸습니다");
   } catch (err) { toast("⚠️ 올리기 실패: " + fsErr(err)); }
   btn.disabled = false; $("cmpAtt").disabled = false;
