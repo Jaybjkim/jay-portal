@@ -286,7 +286,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b2.3";
+const VER = "b2.4";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -328,7 +328,31 @@ window.addEventListener("message", (e) => {
   else if (d.jayBoard === "open" && d.pid) openPost(String(d.pid));
   else if (d.jayBoard === "apiRes" && API_WAIT[d.id]) { API_WAIT[d.id](d.res || {}); delete API_WAIT[d.id]; }
   else if (d.jayBoard === "logout") { try { signOut(auth); } catch (x) {} bootMsg("로그아웃되었습니다."); }
+  else if (d.jayBoard === "show") checkNewVer();
 });
+// b2.4 새 화면 받기: 아지트에 다시 들어올 때(포털 'show')·앱으로 돌아올 때 GitHub에 새 버전이 있으면 화면을 새로 받음
+//   글·댓글을 쓰는 중이거나 올리는 중이면 건드리지 않고 다음에 들어올 때 다시 확인 (쓰던 내용 안 날아감)
+let verAt = 0;
+function boardBusy() {
+  if ([...document.querySelectorAll("textarea")].some((t) => t.value.trim() !== "")) return true;
+  if ([...document.querySelectorAll(".chips")].some((c) => c.children.length > 0)) return true;
+  if (document.querySelector(".edit-box")) return true;
+  if ([...document.querySelectorAll("#cmpProg, .eprog, .cprog")].some((x) => !x.hidden)) return true;
+  if (document.querySelector('#cmpGo:disabled, [data-act="cGo"]:disabled, [data-e="ok"]:disabled, #impBtn:disabled, #stGo:disabled')) return true;
+  const ia = $("impAsk"); if (ia && !ia.hidden) return true;
+  return false;
+}
+async function checkNewVer() {
+  const n = Date.now(); if (n - verAt < 30000) return; verAt = n;
+  try {
+    const r = await fetch("board.html?_=" + n.toString(36), { cache: "no-store" });
+    if (!r.ok) return;
+    const m = (await r.text()).match(/\nconst VER = "(b[0-9.]+)"/);
+    if (!m || m[1] === VER || boardBusy()) return;
+    location.replace(location.pathname + "?v=" + encodeURIComponent(m[1]) + "." + n.toString(36));
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkNewVer(); });
 // 포털 서버 기능 부르기 (대표 저장소 관리)
 const API_WAIT = {}; let apiSeq = 0;
 function portalApi(name, args) {
