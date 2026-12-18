@@ -24,7 +24,7 @@ messaging.onBackgroundMessage(function (payload) {
     d.badge !== "" && d.badge != null ? setBadge(d.badge) : Promise.resolve(),
     self.registration.showNotification(d.title || "제이부동산", {
       body: d.body || "", tag: d.tag || "jay", renotify: true,
-      icon: "./icon-192.png", badge: "./icon-192.png", data: { url: d.url || "./" }
+      icon: "./icon-192.png", badge: "./badge-96.png", data: { url: d.url || "./" }
     })
   ]);
 });
