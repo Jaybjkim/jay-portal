@@ -119,7 +119,15 @@
     var p = Notification.permission === "granted" ? Promise.resolve("granted") : Notification.requestPermission();
     Promise.resolve(p).then(function (perm) {
       if (perm !== "granted") { bar(""); return; }
-      if (!msging) { firebase.initializeApp(CFG.firebase); msging = firebase.messaging(); msging.onMessage(function (pl) { var dd = (pl && pl.data) || {}; if (dd.badge !== "" && dd.badge != null) badge(dd.badge); }); }
+      if (!msging) { firebase.initializeApp(CFG.firebase); msging = firebase.messaging(); msging.onMessage(function (pl) {
+        // 앱을 켜 두고 있을 때 온 알림: 예전엔 숫자만 바꾸고 알림창을 안 띄워서 '알림이 안 온다'로 보였음 → 앱이 켜져 있어도 알림을 띄움
+        var dd = (pl && pl.data) || {};
+        if (dd.badge !== "" && dd.badge != null) badge(dd.badge);
+        if (!dd.title) return;
+        navigator.serviceWorker.ready.then(function (r) {
+          return r.showNotification(dd.title, { body: dd.body || "", tag: dd.tag || "jay", renotify: true, icon: "./icon-192.png", badge: "./icon-192.png", data: { url: dd.url || "./" } });
+        }).catch(function () {});
+      }); }
       return (reg ? Promise.resolve(reg) : navigator.serviceWorker.register("sw.js")).then(function (r) {
         reg = r;
         return msging.getToken({ vapidKey: CFG.vapidKey, serviceWorkerRegistration: r });
