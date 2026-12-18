@@ -297,7 +297,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b2.6";
+const VER = "b2.7";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -649,7 +649,6 @@ function makePost(p) {
   el.className = "card post"; el.dataset.id = p.id;
   el.innerHTML = '<div class="gh"></div><div class="pa"></div><div class="pbody"></div><div class="pact"></div><div class="cm"></div>';
   el._p = {}; updatePost(el, p);
-  if ((p.nc || 0) > 0) openComments(el, false);
   return el;
 }
 function updatePost(el, p) {
@@ -671,6 +670,8 @@ function updatePost(el, p) {
     '<button class="ab" data-act="link" title="링크 복사">🔗</button><button class="ab' + (bm ? " on" : "") + '" data-act="bm" title="북마크">🔖</button>' +
     (canEdit ? '<span class="menu-pop"><button class="ab" data-act="menu">⋯</button></span>' : "");
   if (el._act !== act) { el.querySelector(".pact").innerHTML = act; el._act = act; }
+  // b2.7: 화면을 켜 둔 사이에 첫 댓글이 달린 글도 [댓글] 버튼을 안 눌러도 댓글이 바로 보이게 (예전엔 처음 그릴 때만 펼침)
+  if ((p.nc || 0) > 0 && !S.cm.has(p.id)) openComments(el, false);
 }
 function likeNames(m) { return m ? Object.keys(m).map((u) => who(u, (S.names && S.names[u]) || u)).join(", ") : ""; }
 
