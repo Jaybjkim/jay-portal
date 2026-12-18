@@ -219,7 +219,7 @@
     <button id="menuBtn" title="그룹 목록">☰</button>
     <button id="backBtn" title="업무프로그램 홈으로">← 홈</button>
     <div class="logo">제이부동산 아지트<small id="verT"></small></div>
-    <div id="searchWrap"><input id="q" type="search" placeholder="글 내용·이름·그룹 검색" enterkeyhint="search"><button id="qBtn">🔍</button></div>
+    <div id="searchWrap"><input id="q" type="search" placeholder="글·댓글·이름·그룹 검색" enterkeyhint="search"><button id="qBtn">🔍</button></div>
     <span id="envTag" hidden>테스트</span>
   </header>
   <div id="ov"></div>
@@ -297,7 +297,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b2.7";
+const VER = "b2.8";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -604,17 +604,34 @@ async function runSearch(q) {
     if (!S.searchCache || Date.now() - S.searchAt > 60000) {
       const snap = await getDocs(query(C.posts(), orderBy("ct", "desc"), limit(1000)));
       S.searchCache = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+      // b2.8 댓글도 검색: 댓글이 달린 글의 댓글 내용을 같이 읽어 둠 (20개씩 동시에)
+      const withC = S.searchCache.filter((p) => (p.nc || 0) > 0), cm = new Map();
+      for (let i = 0; i < withC.length; i += 20) {
+        await Promise.all(withC.slice(i, i + 20).map((p) => getDocs(query(C.cmts(p.gid, p.id), limit(300))).then((cs) => {
+          cm.set(p.id, cs.docs.map((d) => { const x = d.data(); return (x.text || "") + " " + who(x.uid, x.uname) + " " + (x.files || []).map((f) => f.n).join(" "); }).join(" ").toLowerCase());
+        }).catch(() => {})));
+      }
+      S.searchCm = cm;
       S.searchAt = Date.now();
     }
     if (S.view.t !== "s" || S.view.q !== q) return;
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean), byCmt = [];
     const hit = S.searchCache.filter((p) => {
       const hay = ((p.text || "") + " " + who(p.uid, p.uname) + " " + gname(p.gid) + " " + (p.files || []).map((f) => f.n).join(" ")).toLowerCase();
-      return words.every((w) => hay.indexOf(w) >= 0);
+      if (words.every((w) => hay.indexOf(w) >= 0)) return true;
+      const ch = (S.searchCm && S.searchCm.get(p.id)) || "";
+      if (ch && words.every((w) => hay.indexOf(w) >= 0 || ch.indexOf(w) >= 0)) { byCmt.push(p.id); return true; }
+      return false;
     }).slice(0, 100);
     $("feed").innerHTML = "";
-    if (!hit.length) { $("feed").innerHTML = '<div class="empty">「' + esc(q) + "」 검색 결과가 없습니다.</div>"; return; }
+    if (!hit.length) { $("feed").innerHTML = '<div class="empty">「' + esc(q) + "」 검색 결과가 없습니다. (글·댓글 모두 찾음)</div>"; return; }
     renderFeed(hit);
+    // 댓글에서 찾은 글은 댓글을 전부 펼쳐서 바로 보이게
+    byCmt.forEach((pid) => {
+      const el = S.els.get(pid); if (!el) return;
+      openComments(el, false);
+      const c = S.cm.get(pid); if (c) { c.all = true; renderComments(el); }
+    });
   } catch (err) { showNotice(fsErr(err)); }
 }
 
