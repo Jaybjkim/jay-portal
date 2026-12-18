@@ -137,6 +137,17 @@
   #lb { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 100; display: none; align-items: center; justify-content: center; }
   #lb.on { display: flex; }
   #lb img, #lb video { max-width: 96vw; max-height: 86vh; }
+  /* b2.5 사진 확대: − / + 버튼, 마우스 휠, 두 번 클릭, 휴대폰 두 손가락. 확대하면 스크롤·끌어서 이동 */
+  #lbIn { max-width: 96vw; max-height: 86vh; display: flex; }
+  #lbIn.zm { width: 96vw; height: 86vh; overflow: auto; display: block; cursor: grab; -webkit-overflow-scrolling: touch; }
+  #lbIn.zm.drag { cursor: grabbing; }
+  #lbIn.zm img { max-width: none; max-height: none; display: block; margin: auto; }
+  #lbIn img { user-select: none; -webkit-user-drag: none; }
+  #lbZ { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; background: rgba(0,0,0,.55); border-radius: 10px; padding: 5px; z-index: 2; }
+  #lbZ button { border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 18px; font-weight: 700; min-width: 40px; height: 36px; border-radius: 8px; cursor: pointer; }
+  #lbZ button.fit { font-size: 13px; padding: 0 10px; }
+  #lbZ span { color: #fff; font-size: 13px; min-width: 46px; text-align: center; }
+  #lb .nav, #lb .x, #lb .dl { z-index: 3; }
   #lb .x { position: absolute; top: 12px; right: 14px; border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 20px; border-radius: 50%; width: 40px; height: 40px; }
   #lb .nav { position: absolute; top: 50%; transform: translateY(-50%); border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 24px; width: 44px; height: 64px; border-radius: 8px; }
   #lb .pv { left: 10px; } #lb .nx { right: 10px; }
@@ -250,7 +261,7 @@
   <button id="fab" title="글쓰기">✏️</button>
 </div>
 
-<div id="lb"><button class="x" title="닫기">✕</button><button class="nav pv">‹</button><button class="nav nx">›</button><div id="lbIn"></div><a class="dl" id="lbDl" target="_blank" rel="noopener">원본 열기 / 저장</a></div>
+<div id="lb"><button class="x" title="닫기">✕</button><button class="nav pv">‹</button><button class="nav nx">›</button><div id="lbIn"></div><div id="lbZ"><button class="zo" title="축소">−</button><span id="lbZv">100%</span><button class="zi" title="확대">+</button><button class="fit" title="화면에 맞춤">맞춤</button></div><a class="dl" id="lbDl" target="_blank" rel="noopener">원본 열기 / 저장</a></div>
 <div id="gm"><div class="box">
   <h3>그룹 관리</h3>
   <div class="hint">분류 · 그룹 이름. 순서는 위에서부터. 이름을 비우면 숨김(글은 남음). 바꾼 내용은 전 직원 화면에 바로 반영됩니다.</div>
@@ -286,7 +297,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b2.4";
+const VER = "b2.5";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -570,6 +581,12 @@ function listenOne(pid) {
 function openPost(pid) {
   if (!S.me) { S.openPid = pid; return; }
   setView({ t: "one", pid });
+  // b2.5: 알림을 눌러 글을 바로 열었을 때, 그 그룹의 새 글·새 댓글이 이 글뿐이면 왼쪽 빨간 점도 지움
+  getDoc(C.post("x", pid)).then((d) => {
+    if (!d.exists()) return;
+    const p = d.data({ serverTimestamps: "estimate" }), latest = latestByGroup();
+    if (p.gid && latest[p.gid] && latest[p.gid] <= Math.max(p.ct ? ms(p.ct) : 0, p.lc ? ms(p.lc) : 0)) { markRead(p.gid); renderSide(); }
+  }).catch(() => {});
 }
 
 // ---------------------------------------------------------------- 검색 (최근 1,000개 글 안에서)
@@ -1000,18 +1017,70 @@ function openLb(owner, i) {
 }
 function showLb() {
   const f = LB.list[LB.i]; if (!f) return;
-  $("lbIn").innerHTML = /^video\//.test(f.t) ? '<video src="' + esc(f.u) + '" controls autoplay playsinline' + (f.tu ? ' poster="' + esc(f.tu) + '"' : "") + "></video>" : '<img src="' + esc(f.u) + '" alt="">';
+  LB.z = 1; LB.bw = 0; $("lbIn").classList.remove("zm");
+  const isV = /^video\//.test(f.t);
+  $("lbIn").innerHTML = isV ? '<video src="' + esc(f.u) + '" controls autoplay playsinline' + (f.tu ? ' poster="' + esc(f.tu) + '"' : "") + "></video>" : '<img src="' + esc(f.u) + '" alt="">';
+  $("lbZ").hidden = isV; $("lbZv").textContent = "100%";
   $("lbDl").href = f.u;
   document.querySelector("#lb .pv").hidden = LB.i <= 0; document.querySelector("#lb .nx").hidden = LB.i >= LB.list.length - 1;
 }
-function closeLb() { $("lb").classList.remove("on"); $("lbIn").innerHTML = ""; }
+function closeLb() { $("lb").classList.remove("on"); $("lbIn").classList.remove("zm"); $("lbIn").innerHTML = ""; LB.z = 1; }
+// 확대 배율 z (1 = 화면에 맞춤, 최대 6배). (cx, cy) = 확대 중심 (화면 좌표, 없으면 가운데)
+function lbZoom(z, cx, cy) {
+  const box = $("lbIn"), img = box.querySelector("img"); if (!img || !img.naturalWidth) return;
+  z = Math.max(1, Math.min(6, z));
+  if (!box.classList.contains("zm")) LB.bw = img.clientWidth;   // 맞춤 상태 너비 기억
+  if (!LB.bw) return;
+  const r = box.getBoundingClientRect();
+  const px = (cx == null ? r.width / 2 : cx - r.left), py = (cy == null ? r.height / 2 : cy - r.top);
+  const old = LB.z || 1, wasZ = box.classList.contains("zm");
+  // 지금 보고 있는 지점(이미지 안 비율)을 확대 뒤에도 같은 자리에 두기
+  let fx = 0.5, fy = 0.5;
+  if (wasZ) { fx = (box.scrollLeft + px - img.offsetLeft) / img.offsetWidth; fy = (box.scrollTop + py - img.offsetTop) / img.offsetHeight; }
+  else { const ir = img.getBoundingClientRect(); fx = (px + r.left - ir.left) / ir.width; fy = (py + r.top - ir.top) / ir.height; }
+  fx = Math.max(0, Math.min(1, fx)); fy = Math.max(0, Math.min(1, fy));
+  LB.z = z; $("lbZv").textContent = Math.round(z * 100) + "%";
+  if (z <= 1.001) { box.classList.remove("zm"); img.style.width = ""; LB.z = 1; return; }
+  box.classList.add("zm"); img.style.width = Math.round(LB.bw * z) + "px";
+  // 이미지가 창보다 작으면 가운데, 크면 보던 자리 유지
+  img.style.marginTop = Math.max(0, (box.clientHeight - img.offsetHeight) / 2) + "px";
+  box.scrollLeft = img.offsetLeft + fx * img.offsetWidth - px;
+  box.scrollTop = img.offsetTop + fy * img.offsetHeight - py;
+  void old;
+}
+document.querySelector("#lbZ .zi").onclick = (e) => { e.stopPropagation(); lbZoom((LB.z || 1) * 1.5); };
+document.querySelector("#lbZ .zo").onclick = (e) => { e.stopPropagation(); lbZoom((LB.z || 1) / 1.5); };
+document.querySelector("#lbZ .fit").onclick = (e) => { e.stopPropagation(); lbZoom(1); };
+$("lbZ").addEventListener("click", (e) => e.stopPropagation());
+// PC: 마우스 휠로 확대·축소, 두 번 클릭 = 2.5배 ↔ 맞춤, 확대 중엔 끌어서 이동
+$("lbIn").addEventListener("wheel", (e) => {
+  if (!$("lbIn").querySelector("img")) return;
+  e.preventDefault(); lbZoom((LB.z || 1) * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX, e.clientY);
+}, { passive: false });
+$("lbIn").addEventListener("dblclick", (e) => { if (!$("lbIn").querySelector("img")) return; lbZoom((LB.z || 1) > 1 ? 1 : 2.5, e.clientX, e.clientY); });
+(() => { let d = null;
+  $("lbIn").addEventListener("mousedown", (e) => { if (!$("lbIn").classList.contains("zm") || e.button !== 0) return; e.preventDefault(); d = { x: e.clientX, y: e.clientY, l: $("lbIn").scrollLeft, t: $("lbIn").scrollTop }; $("lbIn").classList.add("drag"); });
+  window.addEventListener("mousemove", (e) => { if (!d) return; $("lbIn").scrollLeft = d.l - (e.clientX - d.x); $("lbIn").scrollTop = d.t - (e.clientY - d.y); });
+  window.addEventListener("mouseup", () => { if (d) { d = null; $("lbIn").classList.remove("drag"); } });
+})();
+// 휴대폰: 두 손가락 벌리기·오므리기로 확대 (확대 중 한 손가락은 스크롤로 이동)
+(() => { let p0 = null;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  $("lbIn").addEventListener("touchstart", (e) => { if (e.touches.length === 2 && $("lbIn").querySelector("img")) p0 = { d: dist(e.touches), z: LB.z || 1 }; }, { passive: true });
+  $("lbIn").addEventListener("touchmove", (e) => {
+    if (!p0 || e.touches.length !== 2) return;
+    e.preventDefault();
+    lbZoom(p0.z * dist(e.touches) / p0.d, (e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2);
+  }, { passive: false });
+  $("lbIn").addEventListener("touchend", (e) => { if (e.touches.length < 2) p0 = null; }, { passive: true });
+})();
 document.querySelector("#lb .x").onclick = closeLb;
 document.querySelector("#lb .pv").onclick = () => { LB.i--; showLb(); };
 document.querySelector("#lb .nx").onclick = () => { LB.i++; showLb(); };
 $("lb").addEventListener("click", (e) => { if (e.target.id === "lb") closeLb(); });
 // 휴대폰: 옆으로 밀어서 이전·다음 사진
 (() => { let x0 = null, y0 = 0;
-  $("lb").addEventListener("touchstart", (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+  $("lb").addEventListener("touchstart", (e) => { if (e.touches.length === 1 && (LB.z || 1) <= 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } else x0 = null; }, { passive: true });
   $("lb").addEventListener("touchend", (e) => {
     if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
@@ -1020,7 +1089,8 @@ $("lb").addEventListener("click", (e) => { if (e.target.id === "lb") closeLb(); 
 })();
 document.addEventListener("keydown", (e) => {
   if (!$("lb").classList.contains("on")) return;
-  if (e.key === "Escape") closeLb(); else if (e.key === "ArrowLeft" && LB.i > 0) { LB.i--; showLb(); } else if (e.key === "ArrowRight" && LB.i < LB.list.length - 1) { LB.i++; showLb(); }
+  if (e.key === "+" || e.key === "=") lbZoom((LB.z || 1) * 1.5); else if (e.key === "-") lbZoom((LB.z || 1) / 1.5);
+  else if (e.key === "Escape") closeLb(); else if (e.key === "ArrowLeft" && LB.i > 0) { LB.i--; showLb(); } else if (e.key === "ArrowRight" && LB.i < LB.list.length - 1) { LB.i++; showLb(); }
 });
 
 // ---------------------------------------------------------------- 그룹 관리 (대표)
