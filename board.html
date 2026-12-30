@@ -297,7 +297,7 @@ import { getAuth, signInWithCustomToken, setPersistence, inMemoryPersistence, si
 import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, orderBy, limit, serverTimestamp, increment, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-const VER = "b2.8";
+const VER = "b2.9";
 const MAX_FILE_MB = 500;           // 올라가는 파일 하나 최대 크기 (동영상은 줄인 뒤 크기로 판단 → 고를 때는 용량 제한 없음)
 const IMG_MAX = 1600, IMG_Q = 0.82, THUMB_MAX = 480;   // 사진: 긴 변 1600px로 줄여서 올림 (폰 화면·확대해도 충분, 장당 0.3~0.6MB)
 const VID_MAX = 1280, VID_BPS = 2500000, VID_SKIP_MB = 20;   // 동영상: 긴 변 1280px(HD)·2.5Mbps로 줄여서 올림 (1분 ≈ 20MB). 이미 작으면 그대로
@@ -769,10 +769,12 @@ function editPost(el) {
         await addDoc(C.cmts(p.gid, p.id), { uid: S.me.id, uname: S.me.name, text: txt, files: [], ct: serverTimestamp(), sys: 1 });
         await updateDoc(C.post(p.gid, p.id), { nc: increment(1), lc: serverTimestamp() }).catch(() => {});
         markRead(p.gid, 60000);
-        if (p.gid !== "mine") {
-          const c = S.cm.get(p.id), to = [...new Set([p.uid, ...((c && c.list) || []).map((x) => x.uid)])].filter((u) => u !== S.me.id);
-          toPortal({ jayBoard: "notify", kind: "cmt", pid: p.id, g: gname(p.gid), txt, to });
-        }
+      }
+      // b2.9 글을 고치면 전 직원(고친 사람 제외)에게 알림 — 첨부 추가도 이 알림 1번으로
+      if (p.gid !== "mine") {
+        const what = up.text !== undefined ? (t || "") : "";
+        const txt2 = "✏️ 글 수정" + (nf.length ? " · 📎 첨부 " + nf.length + "개 추가" : "") + (what ? ": " + what : (p.text ? ": " + p.text : ""));
+        toPortal({ jayBoard: "notify", kind: "post", pid: p.id, g: gname(p.gid), txt: txt2 });
       }
     } catch (err) { toast("⚠️ " + fsErr(err)); el._editing = false; el._bodyKey = ""; updatePost(el, el._p); }
   };
