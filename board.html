@@ -860,7 +860,12 @@ function editComment(el, cid) {
   box.querySelector('[data-e="ok"]').onclick = async () => {
     const t = ta.value.trim();
     box.innerHTML = old;
-    try { await updateDoc(doc(C.cmts(p.gid, p.id), cid), { text: t, et: serverTimestamp() }); } catch (err) { toast("⚠️ " + fsErr(err)); }
+    if (t === (x.text || "")) { renderComments(el); return; }
+    try {
+      await updateDoc(doc(C.cmts(p.gid, p.id), cid), { text: t, et: serverTimestamp() });
+      // b2.9 댓글을 고치면 그 글을 올린 사람에게만 알림 (본인 글이면 안 감)
+      if (p.gid !== "mine" && p.uid && p.uid !== S.me.id) toPortal({ jayBoard: "notify", kind: "cmt", pid: p.id, g: gname(p.gid), txt: "✏️ 댓글 수정: " + t, to: [p.uid] });
+    } catch (err) { toast("⚠️ " + fsErr(err)); }
     renderComments(el);
   };
 }
